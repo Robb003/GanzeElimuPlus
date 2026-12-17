@@ -1,9 +1,9 @@
 
-import { Link } from 'react-router-dom'
-import { assets } from '../assets/assets'
+import { Link } from 'react-router-dom';
+import { assets } from '../assets/assets';
 
 function Footer() {
-  const currentYear = new Date().getFullYear()
+  const currentYear = new Date().getFullYear();
 
   return (
     <footer className="bg-green-950 text-white">
@@ -41,20 +41,23 @@ function Footer() {
                   Home
                 </Link>
               </li>
+
               <li>
                 <Link to="/about" className="transition hover:text-amber-400">
                   About Us
                 </Link>
               </li>
+
               <li>
-                <a href="#how-it-works" className="transition hover:text-amber-400">
+                <Link to="/how-it-works" className="transition hover:text-amber-400">
                   How It Works
-                </a>
+                </Link>
               </li>
+
               <li>
-                <a href="#contact" className="transition hover:text-amber-400">
+                <Link to="/contact" className="transition hover:text-amber-400">
                   Contact Us
-                </a>
+                </Link>
               </li>
             </ul>
           </div>
@@ -67,30 +70,33 @@ function Footer() {
 
             <ul className="space-y-3 text-sm text-green-100">
               <li>
-                <a href="#eligibility" className="transition hover:text-amber-400">
+                <Link to="/eligibility" className="transition hover:text-amber-400">
                   Eligibility Requirements
-                </a>
+                </Link>
               </li>
+
               <li>
-                <a href="#application-process" className="transition hover:text-amber-400">
+                <Link to="/application-process" className="transition hover:text-amber-400">
                   Application Process
-                </a>
+                </Link>
               </li>
+
               <li>
-                <a href="#required-documents" className="transition hover:text-amber-400">
+                <Link to="/required-documents" className="transition hover:text-amber-400">
                   Required Documents
-                </a>
+                </Link>
               </li>
+
               <li>
-                <a href="#faqs" className="transition hover:text-amber-400">
+                <Link to="/faqs" className="transition hover:text-amber-400">
                   Frequently Asked Questions
-                </a>
+                </Link>
               </li>
             </ul>
           </div>
 
           {/* Contact information */}
-          <div id="contact">
+          <div>
             <h3 className="mb-4 text-lg font-semibold text-amber-400">
               Contact Us
             </h3>
@@ -127,7 +133,7 @@ function Footer() {
 
       </div>
     </footer>
-  )
+  );
 }
 
-export default Footer
+export default Footer;

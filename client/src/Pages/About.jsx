@@ -26,9 +26,10 @@ export default function About() {
   return (
     <section
       id="about"
-      className="overflow-hidden bg-white py-16 sm:py-20 lg:py-24"
+      className="overflow-hidden bg-[#F8FAFC] py-16 sm:py-20 lg:py-24"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+
         {/* Section heading */}
         <div className="mx-auto max-w-3xl text-center">
           <span className="inline-flex rounded-full bg-emerald-50 px-4 py-2 text-sm font-semibold text-[#14532D]">
@@ -55,7 +56,7 @@ export default function About() {
           {features.map((feature) => (
             <article
               key={feature.number}
-              className="group rounded-2xl border border-slate-200 bg-[#F8FAFC] p-6 transition duration-300 hover:-translate-y-1 hover:border-emerald-200 hover:bg-white hover:shadow-lg sm:p-8"
+              className="group rounded-2xl border border-slate-200 bg-white p-6 transition duration-300 hover:-translate-y-1 hover:border-emerald-200 hover:shadow-lg sm:p-8"
             >
               <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-100 text-sm font-extrabold text-[#14532D] transition group-hover:bg-[#14532D] group-hover:text-white">
                 {feature.number}
@@ -78,6 +79,7 @@ export default function About() {
             <h3 className="text-xl font-bold text-white sm:text-2xl">
               Your educational journey matters.
             </h3>
+
             <p className="mt-2 max-w-2xl text-sm leading-6 text-emerald-100">
               Explore the application process and prepare your
               supporting documents before applying.
@@ -91,6 +93,7 @@ export default function About() {
             Get Started
           </Link>
         </div>
+
       </div>
     </section>
   );

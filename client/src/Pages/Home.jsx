@@ -1,5 +1,6 @@
+
 import Herosection from '../Components/Herosection';
-import ApplicationCountdown from '../Components/ApplicationCountdown'
+import ApplicationCountdown from '../Components/ApplicationCountdown';
 
 function Home() {
   return (
@@ -7,7 +8,7 @@ function Home() {
       <Herosection />
       <ApplicationCountdown />
     </div>
-  )
+  );
 }
 
-export default Home
+export default Home;
