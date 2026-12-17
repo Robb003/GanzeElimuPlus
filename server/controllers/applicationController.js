@@ -703,13 +703,18 @@ exports.getBoardReviewQueue = async (req, res) => {
       'awardDetails.status': 'Verified'
     })
       .select(
-        'applicationNumber educationDetails vulnerabilityMetrics calculatedScore documents documentReviews awardDetails.proposedAmount awardDetails.status createdAt'
+        'applicantId applicationNumber educationDetails vulnerabilityMetrics calculatedScore documents documentReviews awardDetails.proposedAmount awardDetails.status createdAt'
       )
+      .populate({
+        path: 'applicantId',
+        select: 'profile.fullName'
+      })
       .sort({ createdAt: 1 })
       .lean();
 
     const queue = applications.map((application) => ({
       id: application._id,
+      applicantName: application.applicantId?.profile?.fullName || 'Not available',
       applicationNumber: application.applicationNumber,
       status: application.awardDetails.status,
       submittedAt: application.createdAt,
@@ -910,6 +915,128 @@ exports.approveApplication = async (req, res) => {
     await session.endSession();
   }
 };
+
+
+// ============================================================
+// 6. BOARD APPROVED APPLICATIONS
+// GET /api/applications/board-approved
+// ============================================================
+
+exports.getBoardApprovedApplications = async (req, res) => {
+  try {
+    if (!['board', 'admin'].includes(req.user.role)) {
+      return res.status(403).json({
+        message: 'Only the board or an authorized admin can view approved applications.'
+      });
+    }
+
+    const applications = await Application.find({
+      'awardDetails.status': 'Board-Approved'
+    })
+      .select(
+        'applicantId applicationNumber educationDetails calculatedScore awardDetails documents documentReviews createdAt'
+      )
+      .populate({
+        path: 'applicantId',
+        select: 'profile.fullName'
+      })
+      .sort({ 'awardDetails.approvedAt': -1 })
+      .lean();
+
+    const results = applications.map((application) => ({
+      id: application._id,
+      applicantName: application.applicantId?.profile?.fullName || 'Not available',
+      applicationNumber: application.applicationNumber,
+      status: application.awardDetails.status,
+      submittedAt: application.createdAt,
+
+      educationDetails: {
+        schoolName: application.educationDetails?.schoolName,
+        studentCategory: application.educationDetails?.studentCategory,
+        admissionNumber: application.educationDetails?.admissionNumber,
+        outstandingFees: application.educationDetails?.outstandingFees
+      },
+
+      calculatedScore: application.calculatedScore,
+      proposedAmount: application.awardDetails.proposedAmount,
+      approvedAmount: application.awardDetails.approvedAmount,
+      approvedAt: application.awardDetails.approvedAt,
+
+      documents: getSafeDocumentMetadata(application.documents),
+      documentReviews: getSafeDocumentReviews(application.documentReviews)
+    }));
+
+    return res.status(200).json(results);
+
+  } catch (error) {
+    console.error('Board approved applications error:', error);
+
+    return res.status(500).json({
+      message: 'Unable to retrieve approved applications.'
+    });
+  }
+};
+
+
+// ============================================================
+// 7. BOARD REJECTED APPLICATIONS
+// GET /api/applications/board-rejected
+// ============================================================
+
+exports.getBoardRejectedApplications = async (req, res) => {
+  try {
+    if (!['board', 'admin'].includes(req.user.role)) {
+      return res.status(403).json({
+        message: 'Only the board or an authorized admin can view rejected applications.'
+      });
+    }
+
+    const applications = await Application.find({
+      'awardDetails.status': 'Rejected'
+    })
+      .select(
+        'applicantId applicationNumber educationDetails calculatedScore awardDetails documents documentReviews createdAt'
+      )
+      .populate({
+        path: 'applicantId',
+        select: 'profile.fullName'
+      })
+      .sort({ updatedAt: -1 })
+      .lean();
+
+    const results = applications.map((application) => ({
+      id: application._id,
+      applicantName: application.applicantId?.profile?.fullName || 'Not available',
+      applicationNumber: application.applicationNumber,
+      status: application.awardDetails.status,
+      submittedAt: application.createdAt,
+
+      educationDetails: {
+        schoolName: application.educationDetails?.schoolName,
+        studentCategory: application.educationDetails?.studentCategory,
+        admissionNumber: application.educationDetails?.admissionNumber,
+        outstandingFees: application.educationDetails?.outstandingFees
+      },
+
+      calculatedScore: application.calculatedScore,
+      rejectionReason: application.awardDetails.rejectionReason,
+      rejectedAt: application.awardDetails.approvedAt,
+
+      documents: getSafeDocumentMetadata(application.documents),
+      documentReviews: getSafeDocumentReviews(application.documentReviews)
+    }));
+
+    return res.status(200).json(results);
+
+  } catch (error) {
+    console.error('Board rejected applications error:', error);
+
+    return res.status(500).json({
+      message: 'Unable to retrieve rejected applications.'
+    });
+  }
+};
+
 // ============================================================
 // PRIVATE APPLICATION DOCUMENT PREVIEW
 // ============================================================

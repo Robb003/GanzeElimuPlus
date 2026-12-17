@@ -9,7 +9,9 @@ const {
   processVerification,
   approveApplication,
   getBoardReviewQueue,
-  getApplicationDocument
+  getApplicationDocument,
+  getBoardApprovedApplications,
+  getBoardRejectedApplications
 } = require('../controllers/applicationController');
 const {
   uploadApplicationDocuments,
@@ -80,7 +82,21 @@ router.get(
   authorizeRoles('board', 'admin'),
   getBoardReviewQueue
 );
+// BOARD APPROVED APPLICATIONS
+router.get(
+  '/board-approved',
+  protect,
+  authorizeRoles('board', 'admin'),
+  getBoardApprovedApplications
+);
 
+// BOARD REJECTED APPLICATIONS
+router.get(
+  '/board-rejected',
+  protect,
+  authorizeRoles('board', 'admin'),
+  getBoardRejectedApplications
+);
 
 router.put(
   '/:id/approve',

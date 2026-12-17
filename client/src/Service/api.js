@@ -144,4 +144,45 @@ export const fetchApplicationDocument = async (
 };
 
 
+// ========================================
+// BOARD API FUNCTIONS
+// ========================================
+
+// Fetch applications awaiting Board review
+export const getBoardReviewQueue = async () => {
+  const response = await API.get('/applications/board-queue');
+  return response.data;
+};
+
+// Submit Board approval or rejection decision
+export const processBoardDecision = async (
+  applicationId,
+  action,
+  notes = ''
+) => {
+  const response = await API.put(
+    `/applications/${applicationId}/approve`,
+    {
+      action,
+      notes,
+    }
+  );
+
+
+   return response.data;
+};
+
+// Fetch applications approved by the Board
+export const getBoardApprovedApplications = async () => {
+  const response = await API.get('/applications/board-approved');
+  return response.data;
+};
+
+// Fetch applications rejected by the Board
+export const getBoardRejectedApplications = async () => {
+  const response = await API.get('/applications/board-rejected');
+  return response.data;
+};
+
+
 export default API;

@@ -8,7 +8,10 @@ import Register from './Pages/Register';
 import Login from './Pages/Login';
 import ApplicantDashboard from './Pages/ApplicantDashboard';
 import ClerkDashboard from './Pages/ClerkDashboard';
+import BoardDashboard from './Pages/BoardDashboard';
 import MyApplicationDetails from './Pages/MyApplicationDetails';
+import BoardApprovedApplications from './Pages/BoardApprovedApplications';
+import BoardRejectedApplications from './Pages/BoardRejectedApplications';
 import Consent from './Pages/Consent';
 
 import { AuthProvider } from './Context/authcontext';
@@ -43,6 +46,28 @@ const App = () => {
           <Route
             path="/clerk-dashboard"
             element={<ClerkDashboard />}
+          />
+        </Route>
+
+        {/* Board-only routes */}
+        <Route element={<ProtectedRoute allowedRoles={['board']} />}>
+          <Route
+            path="/board-dashboard"
+            element={<BoardDashboard />}
+          />
+
+          <Route
+            path="/board-dashboard/applications"
+            element={<BoardDashboard />}
+          />
+          <Route
+            path="/board-dashboard/approved"
+            element={<BoardApprovedApplications />}
+          />
+
+          <Route
+            path="/board-dashboard/rejected"
+            element={<BoardRejectedApplications />}
           />
         </Route>
       </Routes>
