@@ -1,6 +1,6 @@
 
 import { useCallback, useEffect, useState } from 'react';
-import { getBoardApprovedApplications } from '../Service/api';
+import { getBoardApprovedApplications } from '../../Service/api';
 
 const BoardApprovedApplications = () => {
   const [applications, setApplications] = useState([]);

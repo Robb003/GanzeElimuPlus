@@ -2,6 +2,7 @@
 const mongoose = require('mongoose');
 const Application = require('../models/Application');
 const AuditLog = require('../models/AuditLog');
+const School = require('../models/School');
 const { randomUUID } = require('crypto');
 const calculateProposedAward = require('../utils/awardCalculator');
 const cloudinary = require('../Config/cloudinary');
@@ -26,15 +27,6 @@ const ALLOWED_FAMILY_STATUSES = [
   'total-orphan',
   'partial-orphan-single-parent',
   'both-parents-alive'
-];
-
-const ALLOWED_STUDENT_CATEGORIES = [
-  'Primary',
-  'Junior Secondary',
-  'Senior Secondary',
-  'TVET / Polytechnic',
-  'College',
-  'University'
 ];
 
 // ============================================================
@@ -149,6 +141,20 @@ const getSafeDocumentReviews = (reviews) => {
   return safeReviews;
 };
 
+// Return safe school and education information.
+// School bank details and other confidential fields are never exposed.
+const getSafeEducationDetails = (educationDetails) => {
+  const school = educationDetails?.schoolId;
+
+  return {
+    schoolId: school?._id || null,
+    schoolName: school?.schoolName || 'School information unavailable',
+    studentCategory: school?.category || 'Not available',
+    admissionNumber: educationDetails?.admissionNumber || '',
+    outstandingFees: educationDetails?.outstandingFees ?? 0
+  };
+};
+
 // ============================================================
 // 1. SUBMIT APPLICATION
 // POST /api/applications/submit
@@ -164,8 +170,7 @@ exports.submitApplication = async (req, res) => {
       disabledParents,
       chronicIllnessInFamily,
       siblingsInSchool,
-      schoolName,
-      studentCategory,
+      schoolId,
       admissionNumber,
       outstandingFees
     } = req.body;
@@ -181,8 +186,7 @@ exports.submitApplication = async (req, res) => {
     const requiredFields = {
       familyStatus,
       householdIncomeBracket,
-      schoolName,
-      studentCategory,
+      schoolId,
       admissionNumber,
       outstandingFees
     };
@@ -202,22 +206,23 @@ exports.submitApplication = async (req, res) => {
       });
     }
 
-    // 3. Clean and validate school name.
-    const cleanedSchoolName = schoolName.trim();
-
-    if (
-      cleanedSchoolName.length < 2 ||
-      cleanedSchoolName.length > 200
-    ) {
+    // 3. Validate the selected school ID.
+    if (!mongoose.isValidObjectId(schoolId)) {
       return res.status(400).json({
-        message: 'School name must contain between 2 and 200 characters.'
+        message: 'Please select a valid registered school.'
       });
     }
 
-    // 4. Validate student category.
-    if (!ALLOWED_STUDENT_CATEGORIES.includes(studentCategory)) {
+    // 4. Confirm that the school is registered, verified and active.
+    const selectedSchool = await School.findOne({
+      _id: schoolId,
+      isVerified: true,
+      isActive: true
+    }).select('_id schoolName category');
+
+    if (!selectedSchool) {
       return res.status(400).json({
-        message: 'Invalid student category.'
+        message: 'The selected school is unavailable. Please select an active, verified school.'
       });
     }
 
@@ -345,8 +350,7 @@ exports.submitApplication = async (req, res) => {
       },
 
       educationDetails: {
-        schoolName: cleanedSchoolName,
-        studentCategory,
+        schoolId: selectedSchool._id,
         admissionNumber: cleanedAdmissionNumber,
         outstandingFees: fees
       },
@@ -406,9 +410,10 @@ exports.submitApplication = async (req, res) => {
 };
 
 
-// GET MY APPLICATION SUMMARY
+// ============================================================
+// 2. GET MY APPLICATION
 // GET /api/applications/my-application
-
+// ============================================================
 
 exports.getMyApplication = async (req, res) => {
   try {
@@ -419,13 +424,17 @@ exports.getMyApplication = async (req, res) => {
       });
     }
 
-    // 2. Retrieve the complete application belonging to this applicant.
+    // 2. Retrieve the applicant's application and registered school.
     const application = await Application.findOne({
       applicantId: req.user.id
     })
       .select(
         'applicationNumber educationDetails vulnerabilityMetrics documents documentReviews awardDetails.status createdAt'
       )
+      .populate({
+        path: 'educationDetails.schoolId',
+        select: 'schoolName category'
+      })
       .lean();
 
     // 3. Handle applicants without applications.
@@ -441,20 +450,13 @@ exports.getMyApplication = async (req, res) => {
 
       application: {
         applicationNumber: application.applicationNumber,
-
         status: application.awardDetails?.status,
-
         submittedAt: application.createdAt,
 
-        // Education information
-        educationDetails: {
-          schoolName: application.educationDetails?.schoolName,
-          studentCategory: application.educationDetails?.studentCategory,
-          admissionNumber: application.educationDetails?.admissionNumber,
-          outstandingFees: application.educationDetails?.outstandingFees
-        },
+        educationDetails: getSafeEducationDetails(
+          application.educationDetails
+        ),
 
-        // Family and vulnerability information
         vulnerabilityMetrics: {
           familyStatus: application.vulnerabilityMetrics?.familyStatus,
           householdIncomeBracket:
@@ -467,7 +469,6 @@ exports.getMyApplication = async (req, res) => {
             application.vulnerabilityMetrics?.siblingsInSchool
         },
 
-        // Supporting document information
         documents: getSafeDocumentMetadata(application.documents),
         documentReviews: getSafeDocumentReviews(application.documentReviews)
       }
@@ -483,10 +484,8 @@ exports.getMyApplication = async (req, res) => {
 };
 
 
-
-
 // ============================================================
-// 2. CLERK REVIEW QUEUE
+// 3. CLERK REVIEW QUEUE
 // GET /api/applications/review-queue
 // ============================================================
 
@@ -504,6 +503,10 @@ exports.getReviewQueue = async (req, res) => {
       .select(
         'applicationNumber educationDetails documents documentReviews awardDetails.status createdAt'
       )
+      .populate({
+        path: 'educationDetails.schoolId',
+        select: 'schoolName category'
+      })
       .sort({ createdAt: 1 })
       .lean();
 
@@ -513,12 +516,9 @@ exports.getReviewQueue = async (req, res) => {
       status: application.awardDetails.status,
       submittedAt: application.createdAt,
 
-      educationDetails: {
-        schoolName: application.educationDetails?.schoolName,
-        studentCategory: application.educationDetails?.studentCategory,
-        admissionNumber: application.educationDetails?.admissionNumber,
-        outstandingFees: application.educationDetails?.outstandingFees
-      },
+      educationDetails: getSafeEducationDetails(
+        application.educationDetails
+      ),
 
       documents: getSafeDocumentMetadata(application.documents),
       documentReviews: getSafeDocumentReviews(application.documentReviews)
@@ -537,7 +537,7 @@ exports.getReviewQueue = async (req, res) => {
 
 
 // ============================================================
-// 3. CLERK VERIFIES OR REJECTS APPLICATION
+// 4. CLERK VERIFIES OR REJECTS APPLICATION
 // PUT /api/applications/:id/verify
 // ============================================================
 
@@ -687,7 +687,7 @@ exports.processVerification = async (req, res) => {
 
 
 // ============================================================
-// 4. BOARD REVIEW QUEUE
+// 5. BOARD REVIEW QUEUE
 // GET /api/applications/board-queue
 // ============================================================
 
@@ -709,6 +709,10 @@ exports.getBoardReviewQueue = async (req, res) => {
         path: 'applicantId',
         select: 'profile.fullName'
       })
+      .populate({
+        path: 'educationDetails.schoolId',
+        select: 'schoolName category'
+      })
       .sort({ createdAt: 1 })
       .lean();
 
@@ -719,14 +723,10 @@ exports.getBoardReviewQueue = async (req, res) => {
       status: application.awardDetails.status,
       submittedAt: application.createdAt,
 
-      educationDetails: {
-        schoolName: application.educationDetails?.schoolName,
-        studentCategory: application.educationDetails?.studentCategory,
-        admissionNumber: application.educationDetails?.admissionNumber,
-        outstandingFees: application.educationDetails?.outstandingFees
-      },
+      educationDetails: getSafeEducationDetails(
+        application.educationDetails
+      ),
 
-      // Confidential information: board and authorized admin only.
       vulnerabilityMetrics: application.vulnerabilityMetrics,
       calculatedScore: application.calculatedScore,
       proposedAmount: application.awardDetails.proposedAmount,
@@ -748,7 +748,7 @@ exports.getBoardReviewQueue = async (req, res) => {
 
 
 // ============================================================
-// 5. BOARD APPROVES OR REJECTS AN AWARD
+// 6. BOARD APPROVES OR REJECTS AN AWARD
 // PUT /api/applications/:id/approve
 // ============================================================
 
@@ -882,7 +882,6 @@ exports.approveApplication = async (req, res) => {
         { session }
       );
 
-      // Do not disclose the confidential award amount here.
       responseData = {
         applicationNumber: application.applicationNumber,
         status: application.awardDetails.status,
@@ -918,7 +917,7 @@ exports.approveApplication = async (req, res) => {
 
 
 // ============================================================
-// 6. BOARD APPROVED APPLICATIONS
+// 7. BOARD APPROVED APPLICATIONS
 // GET /api/applications/board-approved
 // ============================================================
 
@@ -940,6 +939,10 @@ exports.getBoardApprovedApplications = async (req, res) => {
         path: 'applicantId',
         select: 'profile.fullName'
       })
+      .populate({
+        path: 'educationDetails.schoolId',
+        select: 'schoolName category'
+      })
       .sort({ 'awardDetails.approvedAt': -1 })
       .lean();
 
@@ -950,12 +953,9 @@ exports.getBoardApprovedApplications = async (req, res) => {
       status: application.awardDetails.status,
       submittedAt: application.createdAt,
 
-      educationDetails: {
-        schoolName: application.educationDetails?.schoolName,
-        studentCategory: application.educationDetails?.studentCategory,
-        admissionNumber: application.educationDetails?.admissionNumber,
-        outstandingFees: application.educationDetails?.outstandingFees
-      },
+      educationDetails: getSafeEducationDetails(
+        application.educationDetails
+      ),
 
       calculatedScore: application.calculatedScore,
       proposedAmount: application.awardDetails.proposedAmount,
@@ -979,7 +979,7 @@ exports.getBoardApprovedApplications = async (req, res) => {
 
 
 // ============================================================
-// 7. BOARD REJECTED APPLICATIONS
+// 8. BOARD REJECTED APPLICATIONS
 // GET /api/applications/board-rejected
 // ============================================================
 
@@ -1001,6 +1001,10 @@ exports.getBoardRejectedApplications = async (req, res) => {
         path: 'applicantId',
         select: 'profile.fullName'
       })
+      .populate({
+        path: 'educationDetails.schoolId',
+        select: 'schoolName category'
+      })
       .sort({ updatedAt: -1 })
       .lean();
 
@@ -1011,12 +1015,9 @@ exports.getBoardRejectedApplications = async (req, res) => {
       status: application.awardDetails.status,
       submittedAt: application.createdAt,
 
-      educationDetails: {
-        schoolName: application.educationDetails?.schoolName,
-        studentCategory: application.educationDetails?.studentCategory,
-        admissionNumber: application.educationDetails?.admissionNumber,
-        outstandingFees: application.educationDetails?.outstandingFees
-      },
+      educationDetails: getSafeEducationDetails(
+        application.educationDetails
+      ),
 
       calculatedScore: application.calculatedScore,
       rejectionReason: application.awardDetails.rejectionReason,
@@ -1037,11 +1038,12 @@ exports.getBoardRejectedApplications = async (req, res) => {
   }
 };
 
+
 // ============================================================
-// PRIVATE APPLICATION DOCUMENT PREVIEW
+// 9. PRIVATE APPLICATION DOCUMENT PREVIEW
+// GET /api/applications/:id/documents/:documentType
 // ============================================================
 
-// GET /api/applications/:id/documents/:documentType
 // Only authorized clerks and admins can retrieve private PDFs.
 // Cloudinary signed URLs are never returned to the client.
 
@@ -1128,7 +1130,8 @@ exports.getApplicationDocument = async (req, res) => {
         message: 'The document provider returned an invalid file.'
       });
     }
-	    // Verify the actual file signature before sending anything to the client.
+
+    // Verify the actual file signature before sending anything to the client.
     const reader = cloudinaryResponse.body.getReader();
 
     const initialChunks = [];
@@ -1188,9 +1191,9 @@ exports.getApplicationDocument = async (req, res) => {
     }
 
     // Stream the PDF directly to the authenticated client.
-        await pipeline(pdfStream, res);
-  } catch (error) {
+    await pipeline(pdfStream, res);
 
+  } catch (error) {
     console.error(
       'Private document retrieval failed:',
       error.name

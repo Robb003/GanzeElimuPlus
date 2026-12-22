@@ -1,7 +1,7 @@
 
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { recordPrivacyAcknowledgement } from '../Service/api';
+import { recordPrivacyAcknowledgement } from '../../Service/api';
 
 export default function Consent() {
   const navigate = useNavigate();

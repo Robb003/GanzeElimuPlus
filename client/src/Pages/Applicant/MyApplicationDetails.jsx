@@ -1,7 +1,7 @@
 
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import  {getMyApplicationDetails}  from '../Service/api';
+import  {getMyApplicationDetails}  from '../../Service/api';
 
 const MyApplicationDetails = () => {
   const navigate = useNavigate();

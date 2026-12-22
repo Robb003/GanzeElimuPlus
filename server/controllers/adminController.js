@@ -1,3 +1,4 @@
+
 const mongoose = require('mongoose');
 const crypto = require('crypto');
 
@@ -6,42 +7,82 @@ const School = require('../models/School');
 const Transaction = require('../models/Transaction');
 const Period = require('../models/Period');
 const AuditLog = require('../models/AuditLog');
+const SystemAuditLog = require('../models/SystemAuditLog');
 const cache = require('../utils/cache');
-// 0. CREATE A SCHOOL (ADMIN ONLY)
+
+// ============================================================
+// HELPER: RECORD ADMINISTRATIVE SCHOOL ACTIVITY
+// ============================================================
+
+const recordSchoolAudit = async (req, school, action, details) => {
+  await SystemAuditLog.create({
+    performedBy: req.user.id,
+    action,
+    entityType: 'School',
+    entityId: school._id,
+    details,
+    ipAddress: req.ip
+  });
+};
+
+
+// ============================================================
+// 0. REGISTER A SCHOOL (ADMIN ONLY)
+// POST /api/admin/schools
+// ============================================================
+
 exports.createSchool = async (req, res) => {
   try {
     const {
       schoolName,
       category,
+      county,
+      subCounty,
       bankDetails,
       contactEmail,
       contactPhone
     } = req.body;
 
+    const allowedCategories = [
+      'Primary',
+      'Junior Secondary',
+      'Senior Secondary',
+      'TVET / Polytechnic',
+      'College',
+      'University'
+    ];
+
+    const requiredFields = {
+      schoolName,
+      category,
+      bankName: bankDetails?.bankName,
+      accountName: bankDetails?.accountName,
+      accountNumber: bankDetails?.accountNumber,
+      contactEmail,
+      contactPhone
+    };
+
+    const missingFields = Object.entries(requiredFields)
+      .filter(([, value]) => typeof value !== 'string' || !value.trim())
+      .map(([field]) => field);
+
     if (
-      typeof schoolName !== 'string' ||
-      !schoolName.trim() ||
-      !category ||
-      typeof bankDetails?.bankName !== 'string' ||
-      !bankDetails.bankName.trim() ||
-      typeof bankDetails?.branchName !== 'string' ||
-      !bankDetails.branchName.trim() ||
-      typeof bankDetails?.accountNumber !== 'string' ||
-      !bankDetails.accountNumber.trim() ||
-      typeof contactEmail !== 'string' ||
-      !contactEmail.trim() ||
-      typeof contactPhone !== 'string' ||
-      !contactPhone.trim()
+      missingFields.length > 0 ||
+      !allowedCategories.includes(category)
     ) {
       return res.status(400).json({
-        message: 'Please provide all required school details.'
+        message: 'Please provide all required school details.',
+        missingFields
       });
     }
 
     const cleanSchoolName = schoolName.trim();
 
     const existingSchool = await School.findOne({
-      schoolName: cleanSchoolName
+      schoolName: {
+        $regex: `^${cleanSchoolName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+        $options: 'i'
+      }
     });
 
     if (existingSchool) {
@@ -53,28 +94,51 @@ exports.createSchool = async (req, res) => {
     const school = await School.create({
       schoolName: cleanSchoolName,
       category,
+      county:
+        typeof county === 'string' && county.trim()
+          ? county.trim()
+          : 'Kilifi',
+      subCounty:
+        typeof subCounty === 'string' && subCounty.trim()
+          ? subCounty.trim()
+          : 'Ganze',
       bankDetails: {
         bankName: bankDetails.bankName.trim(),
-        branchName: bankDetails.branchName.trim(),
+        accountName: bankDetails.accountName.trim(),
         accountNumber: bankDetails.accountNumber.trim(),
         paybillNumber:
           typeof bankDetails.paybillNumber === 'string'
             ? bankDetails.paybillNumber.trim() || null
             : null
       },
-      contactEmail: contactEmail.trim(),
-      contactPhone: contactPhone.trim()
+      contactEmail: contactEmail.trim().toLowerCase(),
+      contactPhone: contactPhone.trim(),
+      isVerified: false,
+      isActive: false,
+      verifiedBy: null,
+      verifiedAt: null
     });
 
-    // Never return the school's bank account details.
+    await recordSchoolAudit(
+      req,
+      school,
+      'School-Registered',
+      `Registered school: ${school.schoolName}`
+    );
+
     return res.status(201).json({
-      message: 'School registered successfully.',
+      message:
+        'School registered successfully. Verification is required before activation.',
       data: {
         _id: school._id,
         schoolName: school.schoolName,
         category: school.category,
+        county: school.county,
+        subCounty: school.subCounty,
         contactEmail: school.contactEmail,
         contactPhone: school.contactPhone,
+        isVerified: school.isVerified,
+        isActive: school.isActive,
         createdAt: school.createdAt
       }
     });
@@ -82,13 +146,16 @@ exports.createSchool = async (req, res) => {
   } catch (error) {
     if (error.code === 11000) {
       return res.status(409).json({
-        message: 'A school with this name or a unique field already exists.'
+        message: 'A school with this name already exists.'
       });
     }
 
     if (error.name === 'ValidationError') {
+      console.error('School validation error:', error.message);
+
       return res.status(400).json({
-        message: 'Invalid school details.'
+        message: 'Invalid school details.',
+        errors: Object.values(error.errors).map(item => item.message)
       });
     }
 
@@ -101,7 +168,561 @@ exports.createSchool = async (req, res) => {
 };
 
 
-// 1. FETCH VERIFIED APPLICATIONS FOR PRIORITIZATION
+// ============================================================
+// 1. GET ALL REGISTERED SCHOOLS (ADMIN ONLY)
+// GET /api/admin/schools
+// ============================================================
+
+exports.getAllSchools = async (req, res) => {
+  try {
+    const {
+      search,
+      category,
+      status,
+      page = 1,
+      limit = 20
+    } = req.query;
+
+    const pageNumber = Math.max(1, Number(page) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(limit) || 20));
+
+    const filter = {};
+
+    if (category) filter.category = category;
+
+    if (status === 'pending') {
+      filter.isVerified = false;
+      filter.isActive = false;
+    } else if (status === 'verified') {
+      filter.isVerified = true;
+      filter.isActive = false;
+    } else if (status === 'active') {
+      filter.isVerified = true;
+      filter.isActive = true;
+    } else if (status === 'inactive') {
+      filter.isActive = false;
+    }
+
+    if (typeof search === 'string' && search.trim()) {
+      filter.schoolName = {
+        $regex: search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+        $options: 'i'
+      };
+    }
+
+    const [schools, total] = await Promise.all([
+      School.find(filter)
+        .select('-bankDetails.accountNumber -bankDetails.paybillNumber')
+        .populate('verifiedBy', 'profile.fullName')
+        .sort({ createdAt: -1 })
+        .skip((pageNumber - 1) * pageSize)
+        .limit(pageSize)
+        .lean(),
+
+      School.countDocuments(filter)
+    ]);
+
+    return res.status(200).json({
+      count: schools.length,
+      total,
+      page: pageNumber,
+      pages: Math.ceil(total / pageSize),
+      data: schools
+    });
+
+  } catch (error) {
+    console.error('Get schools error:', error);
+
+    return res.status(500).json({
+      message: 'Unable to retrieve registered schools.'
+    });
+  }
+};
+
+
+// ============================================================
+// 2. GET ONE SCHOOL (ADMIN ONLY)
+// GET /api/admin/schools/:id
+// ============================================================
+
+exports.getSchoolById = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: 'Invalid school ID.'
+      });
+    }
+
+    const school = await School.findById(id)
+      .populate('verifiedBy', 'profile.fullName')
+      .lean();
+
+    if (!school) {
+      return res.status(404).json({
+        message: 'School not found.'
+      });
+    }
+
+    return res.status(200).json({
+      data: school
+    });
+
+  } catch (error) {
+    console.error('Get school details error:', error);
+
+    return res.status(500).json({
+      message: 'Unable to retrieve school details.'
+    });
+  }
+};
+
+
+// ============================================================
+// 3. UPDATE SCHOOL DETAILS (ADMIN ONLY)
+// PUT /api/admin/schools/:id
+// ============================================================
+
+exports.updateSchool = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: 'Invalid school ID.'
+      });
+    }
+
+    const school = await School.findById(id);
+
+    if (!school) {
+      return res.status(404).json({
+        message: 'School not found.'
+      });
+    }
+
+    const {
+      schoolName,
+      category,
+      county,
+      subCounty,
+      bankDetails,
+      contactEmail,
+      contactPhone
+    } = req.body;
+
+    const allowedCategories = [
+      'Primary',
+      'Junior Secondary',
+      'Senior Secondary',
+      'TVET / Polytechnic',
+      'College',
+      'University'
+    ];
+
+    if (
+      category !== undefined &&
+      !allowedCategories.includes(category)
+    ) {
+      return res.status(400).json({
+        message: 'Invalid school category.'
+      });
+    }
+
+    if (
+      schoolName !== undefined &&
+      (typeof schoolName !== 'string' || !schoolName.trim())
+    ) {
+      return res.status(400).json({
+        message: 'Invalid school name.'
+      });
+    }
+
+    if (
+      schoolName !== undefined &&
+      schoolName.trim().toLowerCase() !== school.schoolName.toLowerCase()
+    ) {
+      const duplicate = await School.findOne({
+        _id: { $ne: id },
+        schoolName: {
+          $regex: `^${schoolName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+          $options: 'i'
+        }
+      });
+
+      if (duplicate) {
+        return res.status(409).json({
+          message: 'Another school already uses this name.'
+        });
+      }
+
+      school.schoolName = schoolName.trim();
+    }
+
+    if (category !== undefined) school.category = category;
+
+    if (county !== undefined) {
+      if (typeof county !== 'string' || !county.trim()) {
+        return res.status(400).json({
+          message: 'Invalid county.'
+        });
+      }
+      school.county = county.trim();
+    }
+
+    if (subCounty !== undefined) {
+      if (typeof subCounty !== 'string' || !subCounty.trim()) {
+        return res.status(400).json({
+          message: 'Invalid sub-county.'
+        });
+      }
+      school.subCounty = subCounty.trim();
+    }
+
+    if (contactEmail !== undefined) {
+      if (typeof contactEmail !== 'string' || !contactEmail.trim()) {
+        return res.status(400).json({
+          message: 'Invalid contact email.'
+        });
+      }
+      school.contactEmail = contactEmail.trim().toLowerCase();
+    }
+
+    if (contactPhone !== undefined) {
+      if (typeof contactPhone !== 'string' || !contactPhone.trim()) {
+        return res.status(400).json({
+          message: 'Invalid contact phone.'
+        });
+      }
+      school.contactPhone = contactPhone.trim();
+    }
+
+    if (bankDetails !== undefined) {
+      if (
+        !bankDetails ||
+        typeof bankDetails !== 'object' ||
+        Array.isArray(bankDetails)
+      ) {
+        return res.status(400).json({
+          message: 'Invalid bank details.'
+        });
+      }
+
+      const fields = [
+        'bankName',
+        'accountName',
+        'accountNumber'
+      ];
+
+      for (const field of fields) {
+        if (
+          bankDetails[field] !== undefined &&
+          (
+            typeof bankDetails[field] !== 'string' ||
+            !bankDetails[field].trim()
+          )
+        ) {
+          return res.status(400).json({
+            message: `Invalid bank ${field}.`
+          });
+        }
+      }
+
+      if (bankDetails.bankName !== undefined) {
+        school.bankDetails.bankName = bankDetails.bankName.trim();
+      }
+
+      if (bankDetails.accountName !== undefined) {
+        school.bankDetails.accountName = bankDetails.accountName.trim();
+      }
+
+      if (bankDetails.accountNumber !== undefined) {
+        school.bankDetails.accountNumber = bankDetails.accountNumber.trim();
+      }
+
+      if (bankDetails.paybillNumber !== undefined) {
+        if (
+          bankDetails.paybillNumber !== null &&
+          typeof bankDetails.paybillNumber !== 'string'
+        ) {
+          return res.status(400).json({
+            message: 'Invalid paybill number.'
+          });
+        }
+
+        school.bankDetails.paybillNumber =
+          typeof bankDetails.paybillNumber === 'string'
+            ? bankDetails.paybillNumber.trim() || null
+            : null;
+      }
+
+      school.markModified('bankDetails');
+    }
+
+    await school.save();
+
+    await recordSchoolAudit(
+      req,
+      school,
+      'School-Updated',
+      `Updated school details: ${school.schoolName}`
+    );
+
+    return res.status(200).json({
+      message: 'School updated successfully.',
+      data: {
+        _id: school._id,
+        schoolName: school.schoolName,
+        category: school.category,
+        county: school.county,
+        subCounty: school.subCounty,
+        contactEmail: school.contactEmail,
+        contactPhone: school.contactPhone,
+        isVerified: school.isVerified,
+        isActive: school.isActive,
+        updatedAt: school.updatedAt
+      }
+    });
+
+  } catch (error) {
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({
+        message: 'Invalid school details.'
+      });
+    }
+
+    console.error('Update school error:', error);
+
+    return res.status(500).json({
+      message: 'Unable to update school.'
+    });
+  }
+};
+
+
+// ============================================================
+// 4. VERIFY A SCHOOL (ADMIN ONLY)
+// PATCH /api/admin/schools/:id/verify
+// ============================================================
+
+exports.verifySchool = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: 'Invalid school ID.'
+      });
+    }
+
+    const school = await School.findById(id);
+
+    if (!school) {
+      return res.status(404).json({
+        message: 'School not found.'
+      });
+    }
+
+    if (school.isVerified) {
+      return res.status(409).json({
+        message: 'This school has already been verified.'
+      });
+    }
+
+    school.isVerified = true;
+    school.verifiedBy = req.user.id;
+    school.verifiedAt = new Date();
+
+    await school.save();
+
+    await recordSchoolAudit(
+      req,
+      school,
+      'School-Verified',
+      `Verified school: ${school.schoolName}`
+    );
+
+    return res.status(200).json({
+      message: 'School verified successfully. It can now be activated.',
+      data: {
+        _id: school._id,
+        schoolName: school.schoolName,
+        isVerified: school.isVerified,
+        isActive: school.isActive,
+        verifiedAt: school.verifiedAt
+      }
+    });
+
+  } catch (error) {
+    console.error('Verify school error:', error);
+
+    return res.status(500).json({
+      message: 'Unable to verify school.'
+    });
+  }
+};
+
+
+// ============================================================
+// 5. ACTIVATE A SCHOOL (ADMIN ONLY)
+// PATCH /api/admin/schools/:id/activate
+// ============================================================
+
+exports.activateSchool = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: 'Invalid school ID.'
+      });
+    }
+
+    const school = await School.findById(id);
+
+    if (!school) {
+      return res.status(404).json({
+        message: 'School not found.'
+      });
+    }
+
+    if (!school.isVerified) {
+      return res.status(403).json({
+        message: 'Verify the school before activating it.'
+      });
+    }
+
+    if (school.isActive) {
+      return res.status(409).json({
+        message: 'This school is already active.'
+      });
+    }
+
+    school.isActive = true;
+    await school.save();
+
+    await recordSchoolAudit(
+      req,
+      school,
+      'School-Activated',
+      `Activated school: ${school.schoolName}`
+    );
+
+    return res.status(200).json({
+      message: 'School activated successfully.',
+      data: {
+        _id: school._id,
+        schoolName: school.schoolName,
+        isVerified: school.isVerified,
+        isActive: school.isActive
+      }
+    });
+
+  } catch (error) {
+    console.error('Activate school error:', error);
+
+    return res.status(500).json({
+      message: 'Unable to activate school.'
+    });
+  }
+};
+
+
+// ============================================================
+// 6. DEACTIVATE A SCHOOL (ADMIN ONLY)
+// PATCH /api/admin/schools/:id/deactivate
+// ============================================================
+
+exports.deactivateSchool = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: 'Invalid school ID.'
+      });
+    }
+
+    const school = await School.findById(id);
+
+    if (!school) {
+      return res.status(404).json({
+        message: 'School not found.'
+      });
+    }
+
+    if (!school.isActive) {
+      return res.status(409).json({
+        message: 'This school is already inactive.'
+      });
+    }
+
+    school.isActive = false;
+    await school.save();
+
+    await recordSchoolAudit(
+      req,
+      school,
+      'School-Deactivated',
+      `Deactivated school: ${school.schoolName}`
+    );
+
+    return res.status(200).json({
+      message: 'School deactivated successfully.',
+      data: {
+        _id: school._id,
+        schoolName: school.schoolName,
+        isVerified: school.isVerified,
+        isActive: school.isActive
+      }
+    });
+
+  } catch (error) {
+    console.error('Deactivate school error:', error);
+
+    return res.status(500).json({
+      message: 'Unable to deactivate school.'
+    });
+  }
+};
+
+
+// ============================================================
+// 7. GET VERIFIED AND ACTIVE SCHOOLS (PUBLIC)
+// GET /api/admin/available-schools
+// ============================================================
+
+exports.getAvailableSchools = async (req, res) => {
+  try {
+    const schools = await School.find({
+      isVerified: true,
+      isActive: true
+    })
+      .select('schoolName category county subCounty')
+      .sort({ schoolName: 1 })
+      .lean();
+
+    return res.status(200).json({
+      count: schools.length,
+      data: schools
+    });
+
+  } catch (error) {
+    console.error('Available schools error:', error);
+
+    return res.status(500).json({
+      message: 'Unable to retrieve available schools.'
+    });
+  }
+};
+
+
+// ============================================================
+// 8. FETCH APPLICATIONS FOR PRIORITIZATION
+// GET /api/admin/getleaderboard
+// ============================================================
+
 exports.getLeaderboard = async (req, res) => {
   try {
     const applications = await Application.find({
@@ -138,7 +759,6 @@ exports.getLeaderboard = async (req, res) => {
         submittedAt: application.createdAt
       };
 
-      // Only authorized board/admin users can see the private score.
       if (isBoardOrAdmin) {
         item.calculatedScore = application.calculatedScore;
       }
@@ -161,9 +781,10 @@ exports.getLeaderboard = async (req, res) => {
 };
 
 
-// 2. INITIATE BULK DISBURSEMENTS
-// This creates PENDING transaction records.
-// It does not confirm or transfer money.
+// ============================================================
+// 9. INITIATE BULK DISBURSEMENTS
+// ============================================================
+
 exports.executeBatchDisbursement = async (req, res) => {
   const { applicationIds } = req.body;
 
@@ -173,7 +794,6 @@ exports.executeBatchDisbursement = async (req, res) => {
     });
   }
 
-  // Keep batches manageable. Larger batches can be split.
   if (applicationIds.length > 100) {
     return res.status(400).json({
       message: 'A batch cannot contain more than 100 applications.'
@@ -186,7 +806,6 @@ exports.executeBatchDisbursement = async (req, res) => {
     });
   }
 
-  // Prevent the same application appearing twice in one request.
   const uniqueIds = [...new Set(applicationIds.map(String))];
 
   if (uniqueIds.length !== applicationIds.length) {
@@ -215,7 +834,6 @@ exports.executeBatchDisbursement = async (req, res) => {
           continue;
         }
 
-        // Clerk verification alone is not enough for payment.
         if (application.awardDetails?.status !== 'Board-Approved') {
           results.failed.push({
             applicationId,
@@ -262,7 +880,15 @@ exports.executeBatchDisbursement = async (req, res) => {
           continue;
         }
 
-        // Do not initiate a second pending or completed payment.
+        if (!school.isVerified || !school.isActive) {
+          results.failed.push({
+            applicationId,
+            applicationNumber: application.applicationNumber,
+            reason: 'The linked school is not verified and active.'
+          });
+          continue;
+        }
+
         const existingTransaction = await Transaction.findOne({
           applicationId: application._id,
           status: { $in: ['Pending', 'Completed'] }
@@ -279,8 +905,7 @@ exports.executeBatchDisbursement = async (req, res) => {
           continue;
         }
 
-        const paymentReference =
-          `ELP-${crypto.randomUUID()}`;
+        const paymentReference = `ELP-${crypto.randomUUID()}`;
 
         const transaction = await Transaction.create({
           applicationId: application._id,
@@ -333,7 +958,10 @@ exports.executeBatchDisbursement = async (req, res) => {
 };
 
 
-// 3. CONFIGURE THE BURSARY CALENDAR CYCLE
+// ============================================================
+// 10. CONFIGURE THE BURSARY CALENDAR CYCLE
+// ============================================================
+
 exports.configureBursaryCycle = async (req, res) => {
   const { cycleName, openingDate, closingDate } = req.body;
 
@@ -362,12 +990,8 @@ exports.configureBursaryCycle = async (req, res) => {
   }
 
   try {
-    // Deactivate the current cycle only after validating the input.
-    // A database transaction is recommended if multiple administrators
-    // could configure cycles concurrently.
     await Period.updateMany({}, { isActive: false });
 
-    // Remove the old cached cycle immediately.
     cache.del('activeBursaryCycle');
 
     const newPeriod = await Period.create({
@@ -377,7 +1001,6 @@ exports.configureBursaryCycle = async (req, res) => {
       isActive: true
     });
 
-    // Invalidate any temporary cache entry created during configuration.
     cache.del('activeBursaryCycle');
 
     return res.status(201).json({
@@ -394,27 +1017,24 @@ exports.configureBursaryCycle = async (req, res) => {
   }
 };
 
-/*
- * GET THE ACTIVE BURSARY CYCLE
- * Used by the applicant dashboard to display
- * the application window status and dates.
- */
+
+// ============================================================
+// 11. GET ACTIVE BURSARY CYCLE
+// ============================================================
+
 exports.getActiveBursaryCycle = async (req, res) => {
   try {
     let period = cache.get('activeBursaryCycle');
 
-    // Fetch from MongoDB only when the cache has no valid entry.
     if (period === undefined) {
       period = await Period.findOne({ isActive: true })
         .select('cycleName openingDate closingDate isActive -_id')
         .sort({ createdAt: -1 })
         .lean();
 
-      // Cache the result, including null when no active cycle exists.
       cache.set('activeBursaryCycle', period);
     }
 
-    // No active cycle has been configured.
     if (!period) {
       return res.status(200).json({
         message: 'No active bursary cycle is configured.',
@@ -428,7 +1048,6 @@ exports.getActiveBursaryCycle = async (req, res) => {
     const openingDate = new Date(period.openingDate);
     const closingDate = new Date(period.closingDate);
 
-    // The application window must be within both dates.
     const applicationWindowOpen =
       period.isActive &&
       now >= openingDate &&
@@ -444,6 +1063,7 @@ exports.getActiveBursaryCycle = async (req, res) => {
         applicationWindowOpen
       }
     });
+
   } catch (error) {
     console.error('Get active bursary cycle error:', error);
 
@@ -454,11 +1074,10 @@ exports.getActiveBursaryCycle = async (req, res) => {
 };
 
 
-/**
- * TESTING ONLY.
- * Simulates payment confirmation in development.
- * Never use this endpoint to confirm real payments.
- */
+// ============================================================
+// 12. TESTING ONLY: SIMULATE PAYMENT CONFIRMATION
+// ============================================================
+
 exports.simulatePaymentConfirmation = async (req, res) => {
   if (process.env.NODE_ENV === 'production') {
     return res.status(403).json({
@@ -501,7 +1120,6 @@ exports.simulatePaymentConfirmation = async (req, res) => {
         throw error;
       }
 
-      // Only transition a still-pending transaction.
       const completedTransaction =
         await Transaction.findOneAndUpdate(
           {
@@ -509,14 +1127,12 @@ exports.simulatePaymentConfirmation = async (req, res) => {
             status: 'Pending'
           },
           {
-
-              $set: {
-                status: 'Completed',
-                completedAt: new Date(),
-                failureReason: null,
-                simulationOnly: true
-              }
-
+            $set: {
+              status: 'Completed',
+              completedAt: new Date(),
+              failureReason: null,
+              simulationOnly: true
+            }
           },
           {
             new: true,
@@ -533,7 +1149,6 @@ exports.simulatePaymentConfirmation = async (req, res) => {
         throw error;
       }
 
-      // Only mark the application disbursed if it was board-approved.
       const application = await Application.findOneAndUpdate(
         {
           _id: transaction.applicationId,
@@ -601,3 +1216,209 @@ exports.simulatePaymentConfirmation = async (req, res) => {
   }
 };
 
+
+// ============================================================
+// ADMIN DASHBOARD STATISTICS
+// GET /api/admin/dashboard-stats
+// ============================================================
+
+exports.getAdminDashboardStats = async (req, res) => {
+  try {
+    const [
+      totalSchools,
+      verifiedSchools,
+      activeSchools,
+      pendingSchools,
+      totalApplications,
+      submittedApplications,
+      verifiedApplications,
+      boardApprovedApplications,
+      rejectedApplications,
+      disbursedApplications,
+      completedTransactions,
+      pendingTransactions,
+      failedTransactions,
+      activeCycle
+    ] = await Promise.all([
+      School.countDocuments(),
+
+      School.countDocuments({ isVerified: true }),
+
+      School.countDocuments({ isActive: true }),
+
+      School.countDocuments({ isVerified: false }),
+
+      Application.countDocuments(),
+
+      Application.countDocuments({
+        'awardDetails.status': 'Submitted'
+      }),
+
+      Application.countDocuments({
+        'awardDetails.status': 'Verified'
+      }),
+
+      Application.countDocuments({
+        'awardDetails.status': 'Board-Approved'
+      }),
+
+      Application.countDocuments({
+        'awardDetails.status': 'Rejected'
+      }),
+
+      Application.countDocuments({
+        'awardDetails.status': 'Disbursed'
+      }),
+
+      Transaction.aggregate([
+        {
+          $match: { status: 'Completed' }
+        },
+        {
+          $group: {
+            _id: null,
+            totalAmount: { $sum: '$amountDisbursed' },
+            count: { $sum: 1 }
+          }
+        }
+      ]),
+
+      Transaction.countDocuments({ status: 'Pending' }),
+
+      Transaction.countDocuments({ status: 'Failed' }),
+
+      Period.findOne({ isActive: true })
+        .sort({ createdAt: -1 })
+        .select('cycleName openingDate closingDate isActive')
+    ]);
+
+    const completedPaymentStats =
+      completedTransactions[0] || {
+        totalAmount: 0,
+        count: 0
+      };
+
+    return res.status(200).json({
+      success: true,
+      message: 'Admin dashboard statistics retrieved successfully.',
+
+      statistics: {
+        schools: {
+          total: totalSchools,
+          verified: verifiedSchools,
+          active: activeSchools,
+          pendingVerification: pendingSchools
+        },
+
+        applications: {
+          total: totalApplications,
+          submitted: submittedApplications,
+          verified: verifiedApplications,
+          boardApproved: boardApprovedApplications,
+          rejected: rejectedApplications,
+          disbursed: disbursedApplications
+        },
+
+        payments: {
+          completed: completedPaymentStats.count,
+          pending: pendingTransactions,
+          failed: failedTransactions,
+          totalDisbursed: completedPaymentStats.totalAmount
+        },
+
+        activeCycle
+      }
+    });
+
+  } catch (error) {
+    console.error('Admin dashboard statistics error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to retrieve Admin dashboard statistics.'
+    });
+  }
+};
+
+// @desc    Get all applications for Admin oversight
+// @route   GET /api/admin/applications
+// @access  Private (Admin)
+exports.getAllApplications = async (req, res) => {
+  try {
+    // Supported application statuses
+    const validStatuses = [
+      'Submitted',
+      'Verified',
+      'Rejected',
+      'Board-Approved',
+      'Disbursed',
+    ];
+
+    // Pagination
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(
+      Math.max(parseInt(req.query.limit, 10) || 20, 1),
+      100
+    );
+
+    const skip = (page - 1) * limit;
+
+    // By default, return ALL application statuses.
+    // If a status is supplied, filter by that status.
+    const filter = {};
+
+    if (req.query.status) {
+      if (!validStatuses.includes(req.query.status)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid application status.',
+          validStatuses,
+        });
+      }
+
+      filter['awardDetails.status'] = req.query.status;
+    }
+
+    // Retrieve applications and total count
+    const [applications, totalApplications] = await Promise.all([
+      Application.find(filter)
+        .select(
+          'applicationNumber applicantId applicationYear calculatedScore educationDetails.schoolId educationDetails.admissionNumber educationDetails.outstandingFees awardDetails createdAt updatedAt'
+        )
+        .populate({
+          path: 'applicantId',
+          select: 'profile.fullName',
+        })
+        .populate({
+          path: 'educationDetails.schoolId',
+          select: 'schoolName category',
+        })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+
+      Application.countDocuments(filter),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Applications retrieved successfully.',
+      pagination: {
+        currentPage: page,
+        totalPages: Math.ceil(totalApplications / limit),
+        totalApplications,
+        limit,
+      },
+      applications,
+    });
+  } catch (error) {
+    console.error('Get All Applications Error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to retrieve applications.',
+      error: error.message,
+    });
+  }
+};

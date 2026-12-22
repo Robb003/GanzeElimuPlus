@@ -1,20 +1,20 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../Context/useAuth';
+import { useAuth } from '../../Context/useAuth';
 
-import ApplicantSidebar from '../Components/Applicant/ApplicantSidebar';
-import ApplicantHeader from '../Components/Applicant/ApplicantHeader';
-import StatCard from '../Components/Applicant/StatCard';
-import ApplicationProgress from '../Components/Applicant/ApplicationProgress';
-import RecentNotifications from '../Components/Applicant/RecentNotifications';
-import ApplicationForm from '../Components/Applicant/ApplicationForm';
-import ApplicationCountdown from '../Components/ApplicationCountdown';
+import ApplicantSidebar from '../../Components/Applicant/ApplicantSidebar';
+import ApplicantHeader from '../../Components/Applicant/ApplicantHeader';
+import StatCard from '../../Components/Applicant/StatCard';
+import ApplicationProgress from '../../Components/Applicant/ApplicationProgress';
+import RecentNotifications from '../../Components/Applicant/RecentNotifications';
+import ApplicationForm from '../../Components/Applicant/ApplicationForm';
+import ApplicationCountdown from '../../Components/ApplicationCountdown';
 
 import {
   getActiveBursaryCycle,
   getMyApplicationDetails,
-} from '../Service/api';
+} from '../../Service/api';
 
 export default function ApplicantDashboard() {
   const navigate = useNavigate();

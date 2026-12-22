@@ -8,16 +8,29 @@ import Footer from './Components/Footer';
 import About from './Pages/About';
 import Register from './Pages/Register';
 import Login from './Pages/Login';
-import ApplicantDashboard from './Pages/ApplicantDashboard';
-import ClerkDashboard from './Pages/ClerkDashboard';
-import BoardDashboard from './Pages/BoardDashboard';
-import MyApplicationDetails from './Pages/MyApplicationDetails';
-import BoardApprovedApplications from './Pages/BoardApprovedApplications';
-import BoardRejectedApplications from './Pages/BoardRejectedApplications';
-import Consent from './Pages/Consent';
+
+// Applicant pages
+import ApplicantDashboard from './Pages/Applicant/ApplicantDashboard';
+import MyApplicationDetails from './Pages/Applicant/MyApplicationDetails';
+import Consent from './Pages/Applicant/Consent';
+import ApplicationProcess from './Pages/Applicant/ApplicationProcess';
+
+// Clerk pages
+import ClerkDashboard from './Pages/Clerk/ClerkDashboard';
+
+// Board pages
+import BoardDashboard from './Pages/Board/BoardDashboard';
+import BoardApprovedApplications from './Pages/Board/BoardApprovedApplications';
+import BoardRejectedApplications from './Pages/Board/BoardRejectedApplications';
+
+// Admin pages
+import AdminDashboard from './Pages/Admin/AdminDashboard';
+import SchoolManagement from './Pages/Admin/SchoolManagement';
+import ApplicationManagement from './Pages/Admin/ApplicationManagement';
+import CycleManagement from './Pages/Admin/CycleManagement';
+
 import HowItWorks from './Pages/HowItWorks';
 import Eligibility from './Pages/Eligibility';
-import ApplicationProcess from './Pages/ApplicationProcess';
 import RequiredDocuments from './Pages/RequiredDocuments';
 import FAQs from './Pages/FAQs';
 import Contact from './Pages/Contact';
@@ -53,11 +66,15 @@ const ScrollToHash = () => {
 };
 
 const App = () => {
+  const location = useLocation();
+
+  const isAdminRoute = location.pathname.startsWith('/admin-dashboard');
+
   return (
     <AuthProvider>
       <ScrollToHash />
 
-      <Navbar />
+      {!isAdminRoute && <Navbar />}
 
       <Routes>
         {/* Public routes */}
@@ -93,23 +110,41 @@ const App = () => {
             path="/board-dashboard"
             element={<BoardDashboard />}
           />
-
           <Route
             path="/board-dashboard/applications"
             element={<BoardDashboard />}
           />
-
           <Route
             path="/board-dashboard/approved"
             element={<BoardApprovedApplications />}
           />
-
           <Route
             path="/board-dashboard/rejected"
             element={<BoardRejectedApplications />}
           />
         </Route>
 
+        {/* Admin-only routes */}
+        <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
+          <Route
+            path="/admin-dashboard"
+            element={<AdminDashboard />}
+          />
+          <Route
+            path="/admin-dashboard/schools"
+            element={<SchoolManagement />}
+          />
+          <Route
+            path="/admin-dashboard/applications"
+            element={<ApplicationManagement />}
+          />
+          <Route
+            path="/admin-dashboard/cycles"
+            element={<CycleManagement />}
+          />
+        </Route>
+
+        {/* Public information routes */}
         <Route path="/how-it-works" element={<HowItWorks />} />
         <Route path="/eligibility" element={<Eligibility />} />
         <Route path="/application-process" element={<ApplicationProcess />} />
@@ -118,7 +153,7 @@ const App = () => {
         <Route path="/contact" element={<Contact />} />
       </Routes>
 
-      <Footer />
+      {!isAdminRoute && <Footer />}
     </AuthProvider>
   );
 };

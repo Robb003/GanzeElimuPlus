@@ -102,19 +102,6 @@ export default function ApplicationCountdown() {
     return () => clearInterval(timer);
   }, [cycle]);
 
-  // Format dates using Kenyan time
-  const formatDate = (date) => {
-    return new Date(date).toLocaleString('en-KE', {
-      timeZone: 'Africa/Nairobi',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true,
-    });
-  };
-
   const countdownItems = [
     { label: 'Days', value: timeLeft?.days },
     { label: 'Hours', value: timeLeft?.hours },
@@ -212,25 +199,6 @@ export default function ApplicationCountdown() {
               ))}
             </div>
           )}
-
-          {/* Closing / opening information */}
-          <div className="mt-7 text-center">
-            <p className="text-sm text-gray-500">
-              {isOpen ? 'Application deadline' : isUpcoming ? 'Opening date' : 'Closing date'}
-            </p>
-
-            <p className="mt-1 text-lg font-bold text-gray-800">
-              {formatDate(
-                isUpcoming
-                  ? cycle.openingDate
-                  : cycle.closingDate
-              )}
-            </p>
-
-            <p className="mt-2 text-xs text-gray-400">
-              East Africa Time (EAT)
-            </p>
-          </div>
 
           {/* Status message */}
           {isOpen && (

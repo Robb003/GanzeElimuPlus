@@ -6,8 +6,6 @@ const calculateScore = require('../utils/scoreCalculator');
 |--------------------------------------------------------------------------
 | Stored Document Schema
 |--------------------------------------------------------------------------
-| Stores Cloudinary references and metadata.
-| The actual PDF files remain in Cloudinary, not MongoDB.
 */
 
 const StoredDocumentSchema = new mongoose.Schema(
@@ -17,33 +15,28 @@ const StoredDocumentSchema = new mongoose.Schema(
       required: true,
       trim: true
     },
-
     resourceType: {
       type: String,
       enum: ['raw'],
       default: 'raw',
       required: true
     },
-
     format: {
       type: String,
       enum: ['pdf'],
       default: 'pdf',
       required: true
     },
-
     originalName: {
       type: String,
       required: true,
       trim: true
     },
-
     bytes: {
       type: Number,
       required: true,
       min: 1
     },
-
     uploadedAt: {
       type: Date,
       default: Date.now
@@ -56,7 +49,6 @@ const StoredDocumentSchema = new mongoose.Schema(
 |--------------------------------------------------------------------------
 | Document Review Schema
 |--------------------------------------------------------------------------
-| Each supporting document is reviewed independently by a clerk.
 */
 
 const DocumentReviewSchema = new mongoose.Schema(
@@ -66,19 +58,16 @@ const DocumentReviewSchema = new mongoose.Schema(
       enum: ['Pending', 'Verified', 'Rejected'],
       default: 'Pending'
     },
-
     reviewedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       default: null
     },
-
     notes: {
       type: String,
       default: null,
       maxlength: 2000
     },
-
     reviewedAt: {
       type: Date,
       default: null
@@ -95,7 +84,6 @@ const DocumentReviewSchema = new mongoose.Schema(
 
 const ApplicationSchema = new mongoose.Schema(
   {
-    // Unique application reference number.
     applicationNumber: {
       type: String,
       required: true,
@@ -103,12 +91,12 @@ const ApplicationSchema = new mongoose.Schema(
       trim: true
     },
 
-    // Applicant who submitted the application.
     applicantId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: true
     },
+
     applicationYear: {
       type: Number,
       required: true,
@@ -168,7 +156,6 @@ const ApplicationSchema = new mongoose.Schema(
     |--------------------------------------------------------------------------
     | Confidential Award Scoring
     |--------------------------------------------------------------------------
-    | This field must never be exposed in applicant or clerk responses.
     */
 
     calculatedScore: {
@@ -181,27 +168,14 @@ const ApplicationSchema = new mongoose.Schema(
     |--------------------------------------------------------------------------
     | Education Information
     |--------------------------------------------------------------------------
+    | Applicants select a registered school.
+    | The school name and category are retrieved from School.
     */
 
     educationDetails: {
-      schoolName: {
-        type: String,
-        required: true,
-        trim: true,
-        minlength: 2,
-        maxlength: 200
-      },
-
-      studentCategory: {
-        type: String,
-        enum: [
-          'Primary',
-          'Junior Secondary',
-          'Senior Secondary',
-          'TVET / Polytechnic',
-          'College',
-          'University'
-        ],
+      schoolId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'School',
         required: true
       },
 
@@ -223,8 +197,6 @@ const ApplicationSchema = new mongoose.Schema(
     |--------------------------------------------------------------------------
     | Supporting Documents - Cloudinary
     |--------------------------------------------------------------------------
-    | Only Cloudinary references and metadata are stored here.
-    | All five documents must be uploaded before an application is saved.
     */
 
     documents: {
@@ -232,22 +204,18 @@ const ApplicationSchema = new mongoose.Schema(
         type: StoredDocumentSchema,
         required: true
       },
-
       feeStructure: {
         type: StoredDocumentSchema,
         required: true
       },
-
       reportCard: {
         type: StoredDocumentSchema,
         required: true
       },
-
       parentIDOrDeathCertificate: {
         type: StoredDocumentSchema,
         required: true
       },
-
       studentIDOrBirthCert: {
         type: StoredDocumentSchema,
         required: true
@@ -265,22 +233,18 @@ const ApplicationSchema = new mongoose.Schema(
         type: DocumentReviewSchema,
         default: () => ({})
       },
-
       feeStructure: {
         type: DocumentReviewSchema,
         default: () => ({})
       },
-
       reportCard: {
         type: DocumentReviewSchema,
         default: () => ({})
       },
-
       parentIDOrDeathCertificate: {
         type: DocumentReviewSchema,
         default: () => ({})
       },
-
       studentIDOrBirthCert: {
         type: DocumentReviewSchema,
         default: () => ({})
@@ -328,15 +292,17 @@ const ApplicationSchema = new mongoose.Schema(
         ref: 'User',
         default: null
       },
+
       approvedBy: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',
         default: null
       },
+
       approvedAt: {
-      type: Date,
-      default: null
-      },
+        type: Date,
+        default: null
+      }
     }
   },
   {
@@ -348,8 +314,6 @@ const ApplicationSchema = new mongoose.Schema(
 |--------------------------------------------------------------------------
 | Automatic Vulnerability Score Calculation
 |--------------------------------------------------------------------------
-| Recalculate the score when a new application is created or
-| vulnerability information is modified.
 */
 
 ApplicationSchema.pre('validate', function () {
@@ -361,8 +325,13 @@ ApplicationSchema.pre('validate', function () {
     );
   }
 });
-// Prevent an applicant from submitting more than one
-// application per calendar year.
+
+/*
+|--------------------------------------------------------------------------
+| Prevent Duplicate Applications Per Calendar Year
+|--------------------------------------------------------------------------
+*/
+
 ApplicationSchema.index(
   { applicantId: 1, applicationYear: 1 },
   {

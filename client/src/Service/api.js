@@ -184,5 +184,35 @@ export const getBoardRejectedApplications = async () => {
   return response.data;
 };
 
+ // ========================================
+// ADMIN API FUNCTIONS
+// ========================================
+
+// Fetch Admin dashboard statistics
+export const getAdminDashboardStats = async () => {
+  const response = await API.get('/admin/dashboard-stats');
+  return response.data;
+};
+export const getAllApplications = async (filters = {}) => {
+  const response = await API.get('/admin/applications', {
+    params: filters,
+  });
+
+  return response.data;
+};
+
+export const registerSchool = async (schoolData) => {
+  const response = await API.post('/admin/schools', schoolData);
+  return response.data;
+};
+
+
+// Configure a new bursary cycle (Admin only)
+export const configureBursaryCycle = async (cycleData) => {
+  const response = await API.post('/admin/set-cycle', cycleData);
+  return response.data;
+};
+
+
 
 export default API;

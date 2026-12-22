@@ -1,6 +1,6 @@
 
-import { useState } from 'react';
-import { submitApplication } from '../../Service/api';
+import { useEffect, useState } from 'react';
+import API, { submitApplication } from '../../Service/api';
 
 const initialFormData = {
   familyStatus: '',
@@ -8,8 +8,7 @@ const initialFormData = {
   disabledParents: false,
   chronicIllnessInFamily: false,
   siblingsInSchool: '0',
-  schoolName: '',
-  studentCategory: '',
+  schoolId: '',
   admissionNumber: '',
   outstandingFees: '',
 };
@@ -50,17 +49,8 @@ const documentFields = [
   },
 ];
 
-const studentCategories = [
-  'Primary',
-  'Junior Secondary',
-  'Senior Secondary',
-  'TVET / Polytechnic',
-  'College',
-  'University',
-];
-
 const inputClass =
-  'mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-800 outline-none transition focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100';
+  'mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-800 outline-none transition focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100 disabled:cursor-not-allowed disabled:bg-slate-100';
 
 const labelClass = 'text-sm font-semibold text-slate-700';
 
@@ -73,11 +63,70 @@ const isOrphanStatus = (status) =>
 export default function ApplicationForm() {
   const [formData, setFormData] = useState(initialFormData);
   const [documents, setDocuments] = useState(initialDocuments);
+
+  const [schools, setSchools] = useState([]);
+  const [schoolsLoading, setSchoolsLoading] = useState(true);
+  const [schoolsError, setSchoolsError] = useState('');
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successData, setSuccessData] = useState(null);
 
-  // Handle ordinary form inputs
+  // Load verified and active schools from the backend.
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadSchools = async () => {
+      try {
+        setSchoolsLoading(true);
+        setSchoolsError('');
+
+        const response = await API.get('/admin/available-schools');
+
+        const payload = response.data;
+
+        const schoolList = Array.isArray(payload)
+          ? payload
+          : Array.isArray(payload?.data)
+            ? payload.data
+            : Array.isArray(payload?.schools)
+              ? payload.schools
+              : [];
+
+        if (!isMounted) return;
+
+        setSchools(schoolList);
+      } catch (error) {
+        console.error(
+          'School loading error:',
+          error.response?.data || error
+        );
+
+        if (isMounted) {
+          setSchoolsError(
+            error.response?.data?.message ||
+              'We could not load the available schools. Please try again.'
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setSchoolsLoading(false);
+        }
+      }
+    };
+
+    loadSchools();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const selectedSchool = schools.find(
+    (school) => school._id === formData.schoolId
+  );
+
+  // Handle ordinary form inputs.
   const handleChange = (event) => {
     const { name, value, type, checked } = event.target;
 
@@ -99,7 +148,7 @@ export default function ApplicationForm() {
     setErrorMessage('');
   };
 
-  // Handle PDF uploads
+  // Handle PDF uploads.
   const handleDocumentChange = (event) => {
     const { name, files } = event.target;
     const file = files?.[0];
@@ -132,7 +181,7 @@ export default function ApplicationForm() {
     setErrorMessage('');
   };
 
-  // Handle application submission
+  // Handle application submission.
   const handleSubmit = async (event) => {
     event.preventDefault();
 
@@ -141,11 +190,9 @@ export default function ApplicationForm() {
     setErrorMessage('');
     setSuccessData(null);
 
-    // Safely read text fields
-    const schoolName = (formData.schoolName ?? '').trim();
-    const admissionNumber = (formData.admissionNumber ?? '').trim();
+    const admissionNumber = formData.admissionNumber.trim();
 
-    // Validate family information
+    // Validate family information.
     if (
       !formData.familyStatus ||
       !formData.householdIncomeBracket
@@ -156,26 +203,25 @@ export default function ApplicationForm() {
       return;
     }
 
-    // Validate school information
-    if (
-      schoolName.length < 2 ||
-      schoolName.length > 200 ||
-      !formData.studentCategory ||
-      !admissionNumber ||
-      admissionNumber.length > 50
-    ) {
+    // Validate selected school.
+    if (!formData.schoolId || !selectedSchool) {
       setErrorMessage(
-        'Please provide a valid school name, education category and admission number.'
+        'Please select a valid school from the available schools.'
       );
       return;
     }
 
-    if (!studentCategories.includes(formData.studentCategory)) {
-      setErrorMessage('Please select a valid education category.');
+    if (
+      admissionNumber.length < 1 ||
+      admissionNumber.length > 50
+    ) {
+      setErrorMessage(
+        'Please provide a valid admission or registration number.'
+      );
       return;
     }
 
-    // Validate outstanding fees
+    // Validate outstanding fees.
     const outstandingFees = Number(formData.outstandingFees);
 
     if (
@@ -189,7 +235,7 @@ export default function ApplicationForm() {
       return;
     }
 
-    // Validate siblings
+    // Validate siblings.
     const siblingsInSchool = Number(formData.siblingsInSchool);
 
     if (
@@ -203,19 +249,7 @@ export default function ApplicationForm() {
       return;
     }
 
-    // Validate mandatory documents
-    const requiredDocuments = documentFields.every(
-      ({ name }) => Boolean(documents[name])
-    );
-
-    if (!requiredDocuments) {
-      setErrorMessage(
-        'Please upload all five required supporting documents in PDF format.'
-      );
-      return;
-    }
-
-    // Validate uploaded PDF files
+    // Validate all five required document fields.
     const invalidDocument = documentFields.find(({ name }) => {
       const file = documents[name];
 
@@ -238,10 +272,9 @@ export default function ApplicationForm() {
     setIsSubmitting(true);
 
     try {
-      // Create multipart form data
       const applicationData = new FormData();
 
-      // FAMILY INFORMATION
+      // FAMILY INFORMATION.
       applicationData.append(
         'familyStatus',
         formData.familyStatus
@@ -267,17 +300,11 @@ export default function ApplicationForm() {
         String(siblingsInSchool)
       );
 
-      // SCHOOL INFORMATION
-      // Applicants enter the school name manually.
-      // School verification happens during review.
+      // SCHOOL INFORMATION.
+      // The backend now expects schoolId, not schoolName.
       applicationData.append(
-        'schoolName',
-        schoolName
-      );
-
-      applicationData.append(
-        'studentCategory',
-        formData.studentCategory
+        'schoolId',
+        formData.schoolId
       );
 
       applicationData.append(
@@ -290,36 +317,32 @@ export default function ApplicationForm() {
         String(outstandingFees)
       );
 
-      // SUPPORTING DOCUMENTS
+      // SUPPORTING DOCUMENTS.
       documentFields.forEach(({ name }) => {
         applicationData.append(name, documents[name]);
       });
 
-      // SUBMIT TO BACKEND
+      // SUBMIT APPLICATION.
       const response = await submitApplication(applicationData);
 
-      // Support either an Axios response or a service
-      // that already returns response.data.
       const result =
         response?.data?.data ??
         response?.data ??
         response;
 
       setSuccessData({
-        applicationNumber: result?.applicationNumber || 'Submitted',
+        applicationNumber:
+          result?.applicationNumber || 'Submitted',
         status: result?.status || 'Submitted',
         message:
           result?.message ||
           'Your bursary application has been submitted successfully.',
       });
 
-      // Reset form data
       setFormData(initialFormData);
       setDocuments(initialDocuments);
 
-      // Clear file input values
       event.target.reset();
-
     } catch (error) {
       console.error(
         'Application submission error:',
@@ -331,17 +354,15 @@ export default function ApplicationForm() {
           error.response?.data?.error ||
           'We could not submit your application. Please check your details and try again.'
       );
-
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // SUCCESS SCREEN
+  // SUCCESS SCREEN.
   if (successData) {
     return (
       <section className="mx-auto max-w-3xl rounded-2xl border border-emerald-200 bg-white p-6 shadow-sm sm:p-10">
-
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-3xl text-emerald-800">
           ✓
         </div>
@@ -355,7 +376,6 @@ export default function ApplicationForm() {
         </p>
 
         <div className="mt-6 rounded-xl bg-slate-50 p-5">
-
           <p className="text-sm text-slate-500">
             Application number
           </p>
@@ -371,7 +391,6 @@ export default function ApplicationForm() {
           <p className="mt-1 font-semibold text-slate-800">
             {successData.status}
           </p>
-
         </div>
 
         <p className="mt-5 text-sm leading-6 text-slate-600">
@@ -387,19 +406,16 @@ export default function ApplicationForm() {
         >
           Return to Application Form
         </button>
-
       </section>
     );
   }
 
   return (
     <section className="mx-auto w-full max-w-5xl pb-10">
-
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
 
         {/* HEADER */}
         <div className="bg-emerald-900 px-5 py-7 text-white sm:px-8 sm:py-9">
-
           <p className="text-sm font-medium text-emerald-200">
             GANZE'S FUTURE
           </p>
@@ -410,10 +426,9 @@ export default function ApplicationForm() {
 
           <p className="mt-3 max-w-2xl text-sm leading-6 text-emerald-50">
             Complete the sections below carefully. Ensure that
-            your personal, school and supporting document
+            your personal, family, school and supporting document
             information is accurate before submitting.
           </p>
-
         </div>
 
         <form
@@ -421,7 +436,6 @@ export default function ApplicationForm() {
           className="space-y-9 p-5 sm:p-8"
           encType="multipart/form-data"
         >
-
           {/* ERROR MESSAGE */}
           {errorMessage && (
             <div
@@ -434,9 +448,7 @@ export default function ApplicationForm() {
 
           {/* 1. FAMILY INFORMATION */}
           <section>
-
             <div className="mb-5 border-b border-slate-200 pb-3">
-
               <h2 className="text-lg font-bold text-slate-900">
                 1. Family Information
               </h2>
@@ -444,12 +456,10 @@ export default function ApplicationForm() {
               <p className="mt-1 text-sm text-slate-500">
                 Provide truthful information about your household circumstances.
               </p>
-
             </div>
 
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
 
-              {/* FAMILY STATUS */}
               <div>
                 <label
                   htmlFor="familyStatus"
@@ -467,22 +477,16 @@ export default function ApplicationForm() {
                   className={inputClass}
                 >
                   <option value="">Select family status</option>
-
-                  <option value="total-orphan">
-                    Total orphan
-                  </option>
-
+                  <option value="total-orphan">Total orphan</option>
                   <option value="partial-orphan-single-parent">
                     Partial orphan / single parent
                   </option>
-
                   <option value="both-parents-alive">
                     Both parents alive
                   </option>
                 </select>
               </div>
 
-              {/* HOUSEHOLD INCOME */}
               <div>
                 <label
                   htmlFor="householdIncomeBracket"
@@ -500,25 +504,14 @@ export default function ApplicationForm() {
                   className={inputClass}
                 >
                   <option value="">Select income bracket</option>
-
-                  <option value="under-10k">
-                    Below KES 10,000
-                  </option>
-
-                  <option value="10k-30k">
-                    KES 10,000–30,000
-                  </option>
-
-                  <option value="above-30k">
-                    Above KES 30,000
-                  </option>
+                  <option value="under-10k">Below KES 10,000</option>
+                  <option value="10k-30k">KES 10,000–30,000</option>
+                  <option value="above-30k">Above KES 30,000</option>
                 </select>
               </div>
 
-              {/* ORPHAN DOCUMENT */}
               {isOrphanStatus(formData.familyStatus) && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 sm:col-span-2">
-
                   <h3 className="text-sm font-bold text-amber-900">
                     Death Certificate Required
                   </h3>
@@ -556,11 +549,9 @@ export default function ApplicationForm() {
                     PDF only. Maximum 10 MB. Total orphans must
                     provide evidence for both deceased parents.
                   </p>
-
                 </div>
               )}
 
-              {/* SIBLINGS */}
               <div>
                 <label
                   htmlFor="siblingsInSchool"
@@ -581,14 +572,10 @@ export default function ApplicationForm() {
                   className={inputClass}
                 />
               </div>
-
             </div>
 
-            {/* DISABILITY AND CHRONIC ILLNESS */}
             <div className="mt-5 space-y-3">
-
               <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-4">
-
                 <input
                   type="checkbox"
                   name="disabledParents"
@@ -606,11 +593,9 @@ export default function ApplicationForm() {
                     Select if this applies to your household.
                   </span>
                 </span>
-
               </label>
 
               <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-4">
-
                 <input
                   type="checkbox"
                   name="chronicIllnessInFamily"
@@ -628,93 +613,124 @@ export default function ApplicationForm() {
                     Select if this applies to your household.
                   </span>
                 </span>
-
               </label>
-
             </div>
-
           </section>
 
           {/* 2. SCHOOL INFORMATION */}
           <section>
-
             <div className="mb-5 border-b border-slate-200 pb-3">
-
               <h2 className="text-lg font-bold text-slate-900">
                 2. School Information
               </h2>
 
               <p className="mt-1 text-sm text-slate-500">
-                Enter the school details associated with this application.
+                Select your school from the officially registered schools available in the programme.
               </p>
-
             </div>
 
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <div className="space-y-5">
 
-              {/* SCHOOL NAME */}
-              <div className="sm:col-span-2">
-
-                <label
-                  htmlFor="schoolName"
-                  className={labelClass}
-                >
-                  School Name *
-                </label>
-
-                <input
-                  id="schoolName"
-                  name="schoolName"
-                  type="text"
-                  value={formData.schoolName}
-                  onChange={handleChange}
-                  required
-                  minLength={2}
-                  maxLength={200}
-                  placeholder="Enter your official school name"
-                  className={inputClass}
-                />
-
-                <p className="mt-2 text-xs leading-5 text-slate-500">
-                  Enter the official name of your school as it appears
-                  on your admission documents. The school will be
-                  verified during application review.
-                </p>
-
-              </div>
-
-              {/* STUDENT CATEGORY */}
+              {/* SCHOOL SELECTOR */}
               <div>
-
                 <label
-                  htmlFor="studentCategory"
+                  htmlFor="schoolId"
                   className={labelClass}
                 >
-                  Education category *
+                  Select your school *
                 </label>
 
                 <select
-                  id="studentCategory"
-                  name="studentCategory"
-                  value={formData.studentCategory}
+                  id="schoolId"
+                  name="schoolId"
+                  value={formData.schoolId}
                   onChange={handleChange}
                   required
+                  disabled={schoolsLoading || schools.length === 0}
                   className={inputClass}
                 >
-                  <option value="">Select category</option>
+                  <option value="">
+                    {schoolsLoading
+                      ? 'Loading available schools...'
+                      : schools.length === 0
+                        ? 'No available schools'
+                        : 'Select your school'}
+                  </option>
 
-                  {studentCategories.map((category) => (
-                    <option key={category} value={category}>
-                      {category}
+                  {schools.map((school) => (
+                    <option
+                      key={school._id}
+                      value={school._id}
+                    >
+                      {school.schoolName} — {school.category}
                     </option>
                   ))}
                 </select>
 
+                {schoolsLoading && (
+                  <p className="mt-2 text-xs text-slate-500">
+                    Please wait while we retrieve the registered schools.
+                  </p>
+                )}
+
+                {schoolsError && (
+                  <div className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3">
+                    <p className="text-sm text-red-800">
+                      {schoolsError}
+                    </p>
+
+                    <button
+                      type="button"
+                      onClick={() => window.location.reload()}
+                      className="mt-2 text-sm font-semibold text-red-900 underline"
+                    >
+                      Reload the page
+                    </button>
+                  </div>
+                )}
+
+                {!schoolsLoading &&
+                  !schoolsError &&
+                  schools.length === 0 && (
+                    <p className="mt-2 text-sm text-amber-700">
+                      No verified and active schools are currently available.
+                      Please contact the programme administrator.
+                    </p>
+                  )}
               </div>
+
+              {/* SELECTED SCHOOL DETAILS */}
+              {selectedSchool && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                    Selected school
+                  </p>
+
+                  <h3 className="mt-1 text-base font-bold text-emerald-950">
+                    {selectedSchool.schoolName}
+                  </h3>
+
+                  <div className="mt-3 grid grid-cols-1 gap-2 text-sm text-emerald-900 sm:grid-cols-2">
+                    <p>
+                      <span className="font-semibold">Category:</span>{' '}
+                      {selectedSchool.category}
+                    </p>
+
+                    <p>
+                      <span className="font-semibold">County:</span>{' '}
+                      {selectedSchool.county}
+                    </p>
+
+                    <p>
+                      <span className="font-semibold">Sub-County:</span>{' '}
+                      {selectedSchool.subCounty}
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {/* ADMISSION NUMBER */}
               <div>
-
                 <label
                   htmlFor="admissionNumber"
                   className={labelClass}
@@ -733,12 +749,10 @@ export default function ApplicationForm() {
                   placeholder="Enter your admission number"
                   className={inputClass}
                 />
-
               </div>
 
               {/* OUTSTANDING FEES */}
-              <div className="sm:col-span-2">
-
+              <div>
                 <label
                   htmlFor="outstandingFees"
                   className={labelClass}
@@ -758,31 +772,24 @@ export default function ApplicationForm() {
                   placeholder="e.g. 25000"
                   className={inputClass}
                 />
-
               </div>
-
             </div>
-
           </section>
 
           {/* 3. SUPPORTING DOCUMENTS */}
           <section>
-
             <div className="mb-5 border-b border-slate-200 pb-3">
-
               <h2 className="text-lg font-bold text-slate-900">
                 3. Supporting Documents
               </h2>
 
               <p className="mt-1 text-sm leading-6 text-slate-500">
-                Upload all required supporting documents in PDF
+                Upload all five required supporting documents in PDF
                 format. Each document must not exceed 10 MB.
               </p>
-
             </div>
 
             <div className="space-y-5">
-
               {documentFields.map((document) => {
                 const isParentDocument =
                   document.name === 'parentIDOrDeathCertificate';
@@ -791,24 +798,19 @@ export default function ApplicationForm() {
                   formData.familyStatus
                 );
 
-                // Orphan applicants upload their death
-                // certificate in the family information section.
+                // Orphan applicants use this field for their
+                // death certificate in the family section.
                 if (isParentDocument && isOrphan) {
                   return null;
                 }
 
-                const label = isParentDocument
-                  ? 'Parent / Guardian ID'
-                  : document.label;
-
                 return (
                   <div key={document.name}>
-
                     <label
                       htmlFor={document.name}
                       className={labelClass}
                     >
-                      {label} *
+                      {document.label} *
                     </label>
 
                     <input
@@ -830,18 +832,14 @@ export default function ApplicationForm() {
                     <p className="mt-2 text-xs leading-5 text-slate-500">
                       {document.description} PDF only. Maximum 10 MB.
                     </p>
-
                   </div>
                 );
               })}
-
             </div>
-
           </section>
 
           {/* 4. DECLARATION */}
           <section className="rounded-xl bg-slate-50 p-4 sm:p-5">
-
             <h2 className="font-semibold text-slate-900">
               Before you submit
             </h2>
@@ -853,13 +851,17 @@ export default function ApplicationForm() {
               misleading documents may lead to rejection of
               your application.
             </p>
-
           </section>
 
           {/* SUBMIT BUTTON */}
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={
+              isSubmitting ||
+              schoolsLoading ||
+              schools.length === 0 ||
+              Boolean(schoolsError)
+            }
             className="w-full rounded-xl bg-emerald-800 px-6 py-4 font-semibold text-white shadow-sm transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isSubmitting
@@ -870,11 +872,8 @@ export default function ApplicationForm() {
           <p className="text-center text-xs text-slate-500">
             Fields marked with * are required.
           </p>
-
         </form>
-
       </div>
-
     </section>
   );
 }

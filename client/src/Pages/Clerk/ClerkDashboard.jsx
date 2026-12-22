@@ -1,11 +1,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import ClerkHeader from '../Components/Clerk/ClerkHeader';
-import ApplicationReview from '../Components/Clerk/ApplicationReview';
-import LoadingSpinner from '../Components/Clerk/LoadingSpinner';
-import { getReviewQueue } from '../Service/api';
-import { useAuth } from '../Context/useAuth';
+import ClerkHeader from '../../Components/Clerk/ClerkHeader';
+import ApplicationReview from '../../Components/Clerk/ApplicationReview';
+import LoadingSpinner from '../../Components/Clerk/LoadingSpinner';
+import { getReviewQueue } from '../../Service/api';
+import { useAuth } from '../../Context/useAuth';
 
 export default function ClerkDashboard() {
   // Get the logged-in clerk's details.

@@ -1,15 +1,15 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-import BoardLayout from '../Components/Board/BoardLayout';
-import BoardStatCard from '../Components/Board/BoardStatCard';
-import ApplicationTable from '../Components/Board/ApplicationTable';
-import ApplicationReview from '../Components/Board/ApplicationReview';
+import BoardLayout from '../../Components/Board/BoardLayout';
+import BoardStatCard from '../../Components/Board/BoardStatCard';
+import ApplicationTable from '../../Components/Board/ApplicationTable';
+import ApplicationReview from '../../Components/Board/ApplicationReview';
 
 import {
   getBoardReviewQueue,
   processBoardDecision,
-} from '../Service/api';
+} from '../../Service/api';
 
 const BoardDashboard = () => {
   const [applications, setApplications] = useState([]);

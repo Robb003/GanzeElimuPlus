@@ -1,7 +1,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
-import BoardLayout from '../Components/Board/BoardLayout';
-import { getBoardRejectedApplications } from '../Service/api';
+import BoardLayout from '../../Components/Board/BoardLayout';
+import { getBoardRejectedApplications } from '../../Service/api';
 
 const BoardRejectedApplications = () => {
   const [applications, setApplications] = useState([]);
