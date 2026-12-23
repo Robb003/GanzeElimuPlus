@@ -14,6 +14,7 @@ const {
   getLeaderboard,
   getAdminDashboardStats,
   getAllApplications,
+  getAllTransactions,
   executeBatchDisbursement,
   configureBursaryCycle,
   getActiveBursaryCycle,
@@ -116,6 +117,12 @@ router.get(
 router.post(
   '/set-cycle',
   configureBursaryCycle
+);
+
+// ADMIN TRANSACTION HISTORY
+router.get(
+  '/transactions',
+  getAllTransactions
 );
 
 

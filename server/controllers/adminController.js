@@ -721,6 +721,7 @@ exports.getAvailableSchools = async (req, res) => {
 // ============================================================
 // 8. FETCH APPLICATIONS FOR PRIORITIZATION
 // GET /api/admin/getleaderboard
+// ADMIN ONLY
 // ============================================================
 
 exports.getLeaderboard = async (req, res) => {
@@ -729,44 +730,74 @@ exports.getLeaderboard = async (req, res) => {
       'awardDetails.status': 'Verified'
     })
       .select(
-        'applicationNumber applicantId educationDetails.schoolId calculatedScore awardDetails.status createdAt'
+        'applicationNumber applicantId educationDetails.schoolId educationDetails.outstandingFees calculatedScore awardDetails.proposedAmount awardDetails.status createdAt'
       )
-      .populate('applicantId', 'profile.fullName profile.ward profile.village')
-      .populate('educationDetails.schoolId', 'schoolName category')
-      .sort({ calculatedScore: -1 })
+      .populate(
+        'applicantId',
+        'profile.fullName profile.ward profile.village'
+      )
+      .populate(
+        'educationDetails.schoolId',
+        'schoolName category'
+      )
+      .sort({
+        calculatedScore: -1,
+        createdAt: 1
+      })
       .lean();
 
-    const isBoardOrAdmin = ['admin', 'board'].includes(req.user?.role);
+    const leaderboard = applications.map((application, index) => {
+      const proposedAmount =
+        application.awardDetails?.proposedAmount ?? null;
 
-    const leaderboard = applications.map((application) => {
-      const item = {
+      const outstandingFees =
+        application.educationDetails?.outstandingFees ?? 0;
+
+      return {
+        rank: index + 1,
+
         _id: application._id,
         applicationNumber: application.applicationNumber,
+
         applicant: application.applicantId
           ? {
-              fullName: application.applicantId.profile?.fullName,
-              ward: application.applicantId.profile?.ward,
-              village: application.applicantId.profile?.village
+              fullName:
+                application.applicantId.profile?.fullName ||
+                'Name unavailable',
+              ward:
+                application.applicantId.profile?.ward ||
+                'Not provided',
+              village:
+                application.applicantId.profile?.village ||
+                'Not provided'
             }
           : null,
+
         school: application.educationDetails?.schoolId
           ? {
-              schoolName: application.educationDetails.schoolId.schoolName,
-              category: application.educationDetails.schoolId.category
+              schoolName:
+                application.educationDetails.schoolId.schoolName,
+              category:
+                application.educationDetails.schoolId.category
             }
           : null,
+
+        calculatedScore: application.calculatedScore,
+
+        proposedAmount,
+        outstandingFees,
+
+        awardWithinOutstandingFees:
+          proposedAmount !== null &&
+          proposedAmount <= outstandingFees,
+
         status: application.awardDetails.status,
         submittedAt: application.createdAt
       };
-
-      if (isBoardOrAdmin) {
-        item.calculatedScore = application.calculatedScore;
-      }
-
-      return item;
     });
 
     return res.status(200).json({
+      success: true,
       count: leaderboard.length,
       data: leaderboard
     });
@@ -775,6 +806,7 @@ exports.getLeaderboard = async (req, res) => {
     console.error('Leaderboard error:', error);
 
     return res.status(500).json({
+      success: false,
       message: 'Unable to fetch the application leaderboard.'
     });
   }
@@ -911,6 +943,7 @@ exports.executeBatchDisbursement = async (req, res) => {
           applicationId: application._id,
           schoolId: school._id,
           amountDisbursed: approvedAmount,
+          batchReference,
           paymentReference,
           status: 'Pending',
           processedBy: req.user.id
@@ -920,6 +953,7 @@ exports.executeBatchDisbursement = async (req, res) => {
           applicationNumber: application.applicationNumber,
           school: school.schoolName,
           amount: transaction.amountDisbursed,
+          batchReference: transaction.batchReference,
           paymentReference: transaction.paymentReference,
           transactionStatus: transaction.status
         });
@@ -1340,22 +1374,24 @@ exports.getAdminDashboardStats = async (req, res) => {
   }
 };
 
-// @desc    Get all applications for Admin oversight
-// @route   GET /api/admin/applications
-// @access  Private (Admin)
+
+// ============================================================
+// ADMIN APPLICATION MANAGEMENT
+// GET /api/admin/applications
+// ============================================================
+
 exports.getAllApplications = async (req, res) => {
   try {
-    // Supported application statuses
     const validStatuses = [
       'Submitted',
       'Verified',
       'Rejected',
       'Board-Approved',
-      'Disbursed',
+      'Disbursed'
     ];
 
-    // Pagination
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+
     const limit = Math.min(
       Math.max(parseInt(req.query.limit, 10) || 20, 1),
       100
@@ -1363,8 +1399,6 @@ exports.getAllApplications = async (req, res) => {
 
     const skip = (page - 1) * limit;
 
-    // By default, return ALL application statuses.
-    // If a status is supplied, filter by that status.
     const filter = {};
 
     if (req.query.status) {
@@ -1372,14 +1406,13 @@ exports.getAllApplications = async (req, res) => {
         return res.status(400).json({
           success: false,
           message: 'Invalid application status.',
-          validStatuses,
+          validStatuses
         });
       }
 
       filter['awardDetails.status'] = req.query.status;
     }
 
-    // Retrieve applications and total count
     const [applications, totalApplications] = await Promise.all([
       Application.find(filter)
         .select(
@@ -1387,18 +1420,18 @@ exports.getAllApplications = async (req, res) => {
         )
         .populate({
           path: 'applicantId',
-          select: 'profile.fullName',
+          select: 'profile.fullName'
         })
         .populate({
           path: 'educationDetails.schoolId',
-          select: 'schoolName category',
+          select: 'schoolName category'
         })
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
         .lean(),
 
-      Application.countDocuments(filter),
+      Application.countDocuments(filter)
     ]);
 
     return res.status(200).json({
@@ -1408,17 +1441,111 @@ exports.getAllApplications = async (req, res) => {
         currentPage: page,
         totalPages: Math.ceil(totalApplications / limit),
         totalApplications,
-        limit,
+        limit
       },
-      applications,
+      applications
     });
+
   } catch (error) {
     console.error('Get All Applications Error:', error);
 
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve applications.',
-      error: error.message,
+      error: error.message
+    });
+  }
+};
+
+// ============================================================
+// GET ALL TRANSACTION RECORDS
+// ============================================================
+
+exports.getAllTransactions = async (req, res) => {
+  try {
+    // Pagination
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+
+    const limit = Math.min(
+      Math.max(parseInt(req.query.limit, 10) || 20, 1),
+      100
+    );
+
+    const skip = (page - 1) * limit;
+
+    // Allowed transaction statuses
+    const validStatuses = ['Pending', 'Completed', 'Failed'];
+
+    // Build database filter
+    const filter = {};
+
+    if (req.query.status) {
+      if (!validStatuses.includes(req.query.status)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid transaction status.',
+          validStatuses
+        });
+      }
+
+      filter.status = req.query.status;
+    }
+
+    // Batch reference search
+    if (req.query.batchReference) {
+      filter.batchReference = req.query.batchReference.trim();
+    }
+
+    // Individual payment reference search
+    if (req.query.paymentReference) {
+      filter.paymentReference = req.query.paymentReference.trim();
+    }
+
+    // Retrieve records and total count
+    const [transactions, totalTransactions] = await Promise.all([
+      Transaction.find(filter)
+        .select(
+          'applicationId schoolId amountDisbursed batchReference paymentReference status simulationOnly processedBy completedAt failureReason createdAt updatedAt'
+        )
+        .populate({
+          path: 'applicationId',
+          select: 'applicationNumber applicationYear'
+        })
+        .populate({
+          path: 'schoolId',
+          select: 'schoolName category'
+        })
+        .populate({
+          path: 'processedBy',
+          select: 'profile.fullName'
+        })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+
+      Transaction.countDocuments(filter)
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Transaction records retrieved successfully.',
+      pagination: {
+        currentPage: page,
+        totalPages: Math.ceil(totalTransactions / limit),
+        totalTransactions,
+        limit
+      },
+      transactions
+    });
+
+  } catch (error) {
+    console.error('Get All Transactions Error:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to retrieve transaction records.',
+      error: error.message
     });
   }
 };

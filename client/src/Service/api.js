@@ -187,6 +187,10 @@ export const getBoardRejectedApplications = async () => {
  // ========================================
 // ADMIN API FUNCTIONS
 // ========================================
+export const getApplicationLeaderboard = async () => {
+  const response = await API.get('/admin/getleaderboard');
+  return response.data;
+};
 
 // Fetch Admin dashboard statistics
 export const getAdminDashboardStats = async () => {
@@ -213,6 +217,23 @@ export const configureBursaryCycle = async (cycleData) => {
   return response.data;
 };
 
+// Fetch transaction history
+export const getAllTransactions = async (filters = {}) => {
+  const response = await API.get('/admin/transactions', {
+    params: filters,
+  });
+
+  return response.data;
+};
+
+// Initiate batch disbursement
+export const executeBatchDisbursement = async (applicationIds) => {
+  const response = await API.post('/admin/disburse-batch', {
+    applicationIds,
+  });
+
+  return response.data;
+};
 
 
 export default API;

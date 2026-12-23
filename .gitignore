@@ -148,3 +148,7 @@ vite.config.ts.timestamp-*
 # Turbo Repo
 .turbo
 server/scripts/createClerk.js
+
+# Local administrator and staff account utilities
+server/checkAdminPassword.js
+server/scripts/

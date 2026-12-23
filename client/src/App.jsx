@@ -28,6 +28,8 @@ import AdminDashboard from './Pages/Admin/AdminDashboard';
 import SchoolManagement from './Pages/Admin/SchoolManagement';
 import ApplicationManagement from './Pages/Admin/ApplicationManagement';
 import CycleManagement from './Pages/Admin/CycleManagement';
+import ApplicationLeaderboard from './Pages/Admin/ApplicationLeaderboard';
+import DisbursementManagement from './Pages/Admin/DisbursementManagement';
 
 import HowItWorks from './Pages/HowItWorks';
 import Eligibility from './Pages/Eligibility';
@@ -141,6 +143,14 @@ const App = () => {
           <Route
             path="/admin-dashboard/cycles"
             element={<CycleManagement />}
+          />
+          <Route
+            path="/admin-dashboard/leaderboard"
+            element={<ApplicationLeaderboard />}
+          />
+          <Route
+            path="/admin-dashboard/disbursements"
+            element={<DisbursementManagement />}
           />
         </Route>
 
